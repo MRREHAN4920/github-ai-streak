@@ -1,49 +1,59 @@
 /**
- * A reactive state hook for React that automatically synchronizes 
- * component state with the browser's URL search parameters.
+ * Creates a reactive state proxy that automatically persists its values 
+ * to localStorage whenever properties are mutated, and optionally syncs 
+ * across different browser tabs via the 'storage' event.
  * 
- * @param {string} key - The search parameter key in the URL.
- * @param {string} defaultValue - The default value if the param is missing.
- * @returns {[string, function]} - Returns the current value and a setter function.
- * 
- * Usage Example:
- * const [filter, setFilter] = useQueryState('search', '');
- * // Calling setFilter('react') updates the URL to `?search=react` and re-renders.
+ * @param {string} key - The localStorage key to persist the state under.
+ * @param {Object} initialState - The default state object if none exists in storage.
+ * @param {boolean} [syncTabs=true] - Whether to sync state changes across tabs.
+ * @returns {Proxy} A reactive proxy representing the persistent state.
  */
+function createPersistentState(key, initialState, syncTabs = true) {
+  // Load existing data from localStorage or fallback to initialState
+  const stored = localStorage.getItem(key);
+  const data = stored ? JSON.parse(stored) : { ...initialState };
 
-import { useState, useEffect, useCallback } from 'react';
-
-export function useQueryState(key, defaultValue) {
-  const getQueryValue = useCallback(() => {
-    if (typeof window === 'undefined') return defaultValue;
-    const params = new URLSearchParams(window.location.search);
-    return params.get(key) ?? defaultValue;
-  }, [key, defaultValue]);
-
-  const [state, setState] = useState(getQueryValue);
-
-  useEffect(() => {
-    const handlePopState = () => setState(getQueryValue());
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [getQueryValue]);
-
-  const setQueryState = useCallback((newValue) => {
-    const nextValue = typeof newValue === 'function' ? newValue(state) : newValue;
-    setState(nextValue);
-
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    
-    if (nextValue === null || nextValue === undefined || nextValue === '') {
-      url.searchParams.delete(key);
-    } else {
-      url.searchParams.set(key, nextValue);
+  const proxy = new Proxy(data, {
+    set(target, property, value) {
+      target[property] = value;
+      localStorage.setItem(key, JSON.stringify(target));
+      return true;
+    },
+    deleteProperty(target, property) {
+      if (property in target) {
+        delete target[property];
+        localStorage.setItem(key, JSON.stringify(target));
+        return true;
+      }
+      return false;
     }
+  });
 
-    window.history.pushState({}, '', url.toString());
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, [key, state]);
+  if (syncTabs && typeof window !== 'undefined') {
+    window.addEventListener('storage', (event) => {
+      if (event.key === key && event.newValue) {
+        const newState = JSON.parse(event.newValue);
+        // Update internal target keys without breaking proxy reference
+        Object.keys(proxy).forEach(k => delete proxy[k]);
+        Object.assign(proxy, newState);
+      }
+    });
+  }
 
-  return [state, setQueryState];
+  return proxy;
 }
+
+/*
+// Usage Example:
+const userPreferences = createPersistentState('user_prefs', { 
+  theme: 'dark', 
+  notifications: true 
+});
+
+// Mutating state automatically saves to localStorage and syncs across tabs
+userPreferences.theme = 'light'; 
+console.log(userPreferences.theme); // 'light'
+
+// Deleting a property also updates persistence
+delete userPreferences.notifications;
+*/
