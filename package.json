@@ -1,0 +1,14 @@
+
+{
+  "name": "github-ai-streak",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "agent.js",
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0"
+  }
+}
