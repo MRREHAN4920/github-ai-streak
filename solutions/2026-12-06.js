@@ -1,59 +1,42 @@
 /**
- * Creates a reactive state proxy that automatically persists its values 
- * to localStorage whenever properties are mutated, and optionally syncs 
- * across different browser tabs via the 'storage' event.
+ * Creates a reactive state proxy that automatically triggers a callback function
+ * whenever any property (nested or shallow) is mutated. Useful for lightweight
+ * state management without heavy frameworks.
  * 
- * @param {string} key - The localStorage key to persist the state under.
- * @param {Object} initialState - The default state object if none exists in storage.
- * @param {boolean} [syncTabs=true] - Whether to sync state changes across tabs.
- * @returns {Proxy} A reactive proxy representing the persistent state.
+ * @param {Object} target - The initial state object.
+ * @param {Function} onChange - The callback executed on mutation, receiving (path, value, target).
+ * @returns {Object} A proxied version of the target object.
  */
-function createPersistentState(key, initialState, syncTabs = true) {
-  // Load existing data from localStorage or fallback to initialState
-  const stored = localStorage.getItem(key);
-  const data = stored ? JSON.parse(stored) : { ...initialState };
-
-  const proxy = new Proxy(data, {
-    set(target, property, value) {
-      target[property] = value;
-      localStorage.setItem(key, JSON.stringify(target));
-      return true;
-    },
-    deleteProperty(target, property) {
-      if (property in target) {
-        delete target[property];
-        localStorage.setItem(key, JSON.stringify(target));
-        return true;
+function createReactiveState(target, onChange, path = []) {
+  return new Proxy(target, {
+    get(obj, prop) {
+      const value = Reflect.get(obj, prop);
+      if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+        return createReactiveState(value, onChange, [...path, prop]);
       }
-      return false;
+      return value;
+    },
+    set(obj, prop, value) {
+      const oldValue = Reflect.get(obj, prop);
+      const result = Reflect.set(obj, prop, value);
+      if (oldValue !== value) {
+        onChange([...path, prop], value, target);
+      }
+      return result;
+    },
+    deleteProperty(obj, prop) {
+      const result = Reflect.deleteProperty(obj, prop);
+      onChange([...path, prop], undefined, target);
+      return result;
     }
   });
-
-  if (syncTabs && typeof window !== 'undefined') {
-    window.addEventListener('storage', (event) => {
-      if (event.key === key && event.newValue) {
-        const newState = JSON.parse(event.newValue);
-        // Update internal target keys without breaking proxy reference
-        Object.keys(proxy).forEach(k => delete proxy[k]);
-        Object.assign(proxy, newState);
-      }
-    });
-  }
-
-  return proxy;
 }
 
-/*
 // Usage Example:
-const userPreferences = createPersistentState('user_prefs', { 
-  theme: 'dark', 
-  notifications: true 
-});
-
-// Mutating state automatically saves to localStorage and syncs across tabs
-userPreferences.theme = 'light'; 
-console.log(userPreferences.theme); // 'light'
-
-// Deleting a property also updates persistence
-delete userPreferences.notifications;
-*/
+// const state = createReactiveState(
+//   { user: { name: 'Alice', settings: { theme: 'dark' } } },
+//   (path, value) => console.log(`Property '${path.join('.')}' changed to:`, value)
+// );
+// 
+// state.user.name = 'Bob'; // Logs: Property 'user.name' changed to: Bob
+// state.user.settings.theme = 'light'; // Logs: Property 'user.settings.theme' changed to: light
