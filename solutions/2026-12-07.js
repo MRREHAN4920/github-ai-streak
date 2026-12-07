@@ -1,58 +1,58 @@
 /**
- * Creates a reactive state signal with automatic dependency tracking for vanilla JavaScript.
- * When the value updates, all subscribed effect functions automatically re-run.
+ * Creates a debounced function that delays invoking the provided function 
+ * until after the specified wait time has elapsed since the last time it was invoked,
+ * with an added 'flush' method to immediately execute any pending invocation.
  */
-function createSignal(initialValue) {
-  let value = initialValue;
-  const subscribers = new Set();
+function createDebounce(fn, delay) {
+  let timeoutId = null;
+  let lastArgs = null;
+  let lastThis = null;
 
-  const get = () => {
-    // If an effect is currently running, register it as a dependency
-    if (createSignal.activeEffect) {
-      subscribers.add(createSignal.activeEffect);
+  const debounced = function(...args) {
+    lastArgs = args;
+    lastThis = this;
+
+    if (timeoutId) {
+      clearTimeout(timeoutId);
     }
-    return value;
+
+    timeoutId = setTimeout(() => {
+      fn.apply(lastThis, lastArgs);
+      timeoutId = null;
+      lastArgs = null;
+      lastThis = null;
+    }, delay);
   };
 
-  const set = (newValue) => {
-    const nextValue = typeof newValue === 'function' ? newValue(value) : newValue;
-    if (nextValue !== value) {
-      value = nextValue;
-      // Trigger all dependent effects
-      subscribers.forEach(effect => effect());
+  debounced.flush = function() {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      fn.apply(lastThis, lastArgs);
+      timeoutId = null;
+      lastArgs = null;
+      lastThis = null;
     }
   };
 
-  return [get, set];
+  debounced.cancel = function() {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+      lastArgs = null;
+      lastThis = null;
+    }
+  };
+
+  return debounced;
 }
 
-createSignal.activeEffect = null;
-
-function createEffect(fn) {
-  const execute = () => {
-    createSignal.activeEffect = execute;
-    try {
-      fn();
-    } finally {
-      createSignal.activeEffect = null;
-    }
-  };
-  execute(); // Run immediately to collect initial dependencies
-}
-
-/*
 // Usage Example:
-const [count, setCount] = createSignal(0);
-const [name, setName] = createSignal('Alice');
-
-createEffect(() => {
-  console.log(`${name()} clicked ${count()} times.`);
-});
-// Output: Alice clicked 0 times.
-
-setCount(1);
-// Output: Alice clicked 1 times.
-
-setName('Bob');
-// Output: Bob clicked 1 times.
-*/
+// const saveDraft = createDebounce((text) => {
+//   console.log('Saving draft:', text);
+// }, 1000);
+// 
+// saveDraft('Hello');
+// saveDraft('Hello World'); // Resets the 1s timer
+// 
+// // Force execution immediately before unmounting or navigating away
+// saveDraft.flush();
